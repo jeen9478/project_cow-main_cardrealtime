@@ -1,0 +1,14 @@
+{
+    "admin": {
+        "password": "admin123",
+        "role": "admin"
+    },
+    "oi": {
+        "password": "12",
+        "role": "user"
+    },
+    "qwe": {
+        "password": "123",
+        "role": "user"
+    }
+}
