@@ -18,8 +18,7 @@
         {% endif %}
         
         <div class="card-body">
-          <h5 class="card-title">🐄 {{ cow['cow_name'] or 'ไม่ระบุชื่อ' }}</h5>
-          
+          <h5 class="card-title">🐄 {{ cow.get('cow_name') or 'ไม่ระบุชื่อ' }}</h5>          
           <div class="cow-info bg-light p-3 rounded mb-3">
             <div class="row mb-2">
               <div class="col-5 fw-bold">🏷️ RFID:</div>

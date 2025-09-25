@@ -147,34 +147,123 @@ def get_report_data(start_date=None, end_date=None):
         })
     return data, count_normal, count_high
 
+def _normalize_rel(path: str) -> str:
+    if not path:
+        return ''
+    p = str(path).replace('\\', '/').lstrip('/')
+    if p.startswith('static/'):
+        p = p[len('static/'):]
+    return p
+
 def get_data(date=None, temp_min=None, start_time=None, end_time=None):
-    conn = get_db()
+    conn = sqlite3.connect(COW_DB, timeout=10, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
     q = """
-        SELECT cd.*, a.cow_name, a.gender, a.breed, a.birthdate, a.weight
-        FROM cow_data cd
-        LEFT JOIN animals a ON cd.rfid_tag = a.rfid_tag
-        WHERE cd.temperature >= ?
+        SELECT
+            c.id, c.rfid_tag, c.temperature, c.timestamp,
+            c.image_path, c.visible_image_path,
+            COALESCE(c.cow_name, a.cow_name) AS cow_name,
+            COALESCE(c.gender,   a.gender)   AS gender,
+            COALESCE(c.breed,    a.breed)    AS breed,
+            COALESCE(c.birthdate,a.birthdate)AS birthdate,
+            COALESCE(c.weight,   a.weight)   AS weight
+        FROM cow_data c
+        LEFT JOIN animals a ON c.rfid_tag = a.rfid_tag
+        WHERE c.temperature >= ?
     """
     params = [TEMP_THRESHOLD]
-
     if date:
-        q += " AND DATE(cd.timestamp)=?"
+        q += " AND DATE(c.timestamp)=?"
         params.append(date)
     if temp_min:
-        q += " AND cd.temperature>=?"
+        q += " AND c.temperature>=?"
         params.append(temp_min)
     if start_time:
-        q += " AND time(cd.timestamp)>=?"
+        q += " AND time(c.timestamp)>=?"
         params.append(start_time)
     if end_time:
-        q += " AND time(cd.timestamp)<=?"
+        q += " AND time(c.timestamp)<=?"
         params.append(end_time)
+    q += " ORDER BY c.id DESC"
 
-    q += " ORDER BY cd.id DESC"
     rows = conn.execute(q, params).fetchall()
     conn.close()
-    return rows
 
+    # เตรียมข้อมูลให้ template + แก้ path รูป
+    data = []
+    for r in rows:
+        d = dict(r)
+        raw = d.get('visible_image_path') or d.get('image_path') or ''
+        d['img_rel'] = _normalize_rel(raw)
+        # ถ้าย้ายจาก uploads/ ไป images/:
+        # if d['img_rel'].startswith('uploads/'):
+        #     d['img_rel'] = d['img_rel'].replace('uploads/', 'images/')
+        data.append(d)
+    return data
+
+@app.route("/details/<int:id>")
+def view_details(id):
+    if 'user' not in session:
+        return redirect(url_for('login'))
+
+    conn = sqlite3.connect(COW_DB, timeout=10, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    row = conn.execute("""
+        SELECT
+            c.id, c.rfid_tag, c.temperature, c.timestamp,
+            c.image_path, c.visible_image_path,
+            COALESCE(c.cow_name, a.cow_name) AS cow_name,
+            COALESCE(c.gender,   a.gender)   AS gender,
+            COALESCE(c.breed,    a.breed)    AS breed,
+            COALESCE(c.birthdate,a.birthdate)AS birthdate,
+            COALESCE(c.weight,   a.weight)   AS weight
+        FROM cow_data c
+        LEFT JOIN animals a ON c.rfid_tag = a.rfid_tag
+        WHERE c.id = ?
+        LIMIT 1
+    """, (id,)).fetchone()
+    conn.close()
+
+    if not row:
+        return "ไม่พบข้อมูล", 404
+
+    cow = dict(row)
+    raw = cow.get('visible_image_path') or cow.get('image_path') or ''
+    cow['img_rel'] = _normalize_rel(raw)
+    return render_template("view.html", cow=cow, active_page="dashboard")
+
+# -------------------- Details ------------------------
+# @app.route("/details/<int:id>")
+# def view_details(id):
+#     if 'user' not in session:
+#         return redirect(url_for('login'))
+
+#     conn = get_db()
+#     row = conn.execute("SELECT * FROM cow_data WHERE id=?", (id,)).fetchone()
+#     conn.close()
+
+#     if not row:
+#         return "ไม่พบข้อมูล", 404
+
+#     cow = dict(row)
+
+#     raw = cow.get('visible_image_path') or cow.get('image_path') or ''
+#     rel = _normalize_rel(raw)
+
+#     def exists_under_static(relpath: str) -> bool:
+#         return bool(relpath) and os.path.exists(os.path.join('static', relpath))
+
+#     if not exists_under_static(rel):
+#         alt = rel.replace('uploads/', 'images/') if rel else ''
+#         if exists_under_static(alt):
+#             rel = alt
+#         else:
+#             guess = f"uploads/{os.path.basename(rel)}" if rel else ''
+#             if exists_under_static(guess):
+#                 rel = guess
+
+#     cow['img_rel'] = rel
+#     return render_template("view.html", cow=cow, active_page="dashboard")
 
 def load_users():
     if os.path.exists(USERS_FILE):
@@ -242,39 +331,6 @@ def filesize_filter(filename):
     if os.path.exists(filename):
         return os.path.getsize(filename)
     return 0
-
-# -------------------- Details ------------------------
-@app.route("/details/<int:id>")
-def view_details(id):
-    if 'user' not in session:
-        return redirect(url_for('login'))
-
-    conn = get_db()
-    row = conn.execute("SELECT * FROM cow_data WHERE id=?", (id,)).fetchone()
-    conn.close()
-
-    if not row:
-        return "ไม่พบข้อมูล", 404
-
-    cow = dict(row)
-
-    raw = cow.get('visible_image_path') or cow.get('image_path') or ''
-    rel = _normalize_rel(raw)
-
-    def exists_under_static(relpath: str) -> bool:
-        return bool(relpath) and os.path.exists(os.path.join('static', relpath))
-
-    if not exists_under_static(rel):
-        alt = rel.replace('uploads/', 'images/') if rel else ''
-        if exists_under_static(alt):
-            rel = alt
-        else:
-            guess = f"uploads/{os.path.basename(rel)}" if rel else ''
-            if exists_under_static(guess):
-                rel = guess
-
-    cow['img_rel'] = rel
-    return render_template("view.html", cow=cow, active_page="dashboard")
 
 # -------------------- Auth ------------------------
 @app.route('/login', methods=['GET','POST'])
