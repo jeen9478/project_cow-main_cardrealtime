@@ -10,5 +10,13 @@
     "qwe": {
         "password": "123",
         "role": "user"
+    },
+    "aaa": {
+        "password": "112233",
+        "role": "user"
+    },
+    "aaabb": {
+        "password": "112233",
+        "role": "user"
     }
 }
