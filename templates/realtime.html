@@ -22,16 +22,154 @@
   </div>
 </div>
 
+<div class="card mt-3 shadow-sm">
+  <div class="card-header fw-semibold d-flex justify-content-between align-items-center">
+    📋 ข้อมูลวัวล่าสุดที่สแกน
+    <button id="btn-clear" type="button" class="btn btn-sm btn-outline-secondary">ล้างข้อมูล</button>
+  </div>
+  <div class="card-body">
+    <div class="row g-3" id="cow-card">
+      <div class="col-md-4">
+        <div class="list-group">
+          <div class="list-group-item d-flex justify-content-between">
+            <span class="fw-semibold">RFID</span>
+            <span id="rfid_tag" class="placeholder-text">—</span>
+          </div>
+          <div class="list-group-item d-flex justify-content-between">
+            <span class="fw-semibold">ชื่อวัว</span>
+            <span id="cow_name" class="placeholder-text">—</span>
+          </div>
+          <div class="list-group-item d-flex justify-content-between">
+            <span class="fw-semibold">เพศ</span>
+            <span id="gender" class="placeholder-text">—</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-md-4">
+        <div class="list-group">
+          <div class="list-group-item d-flex justify-content-between">
+            <span class="fw-semibold">สายพันธุ์</span>
+            <span id="breed" class="placeholder-text">—</span>
+          </div>
+          <div class="list-group-item d-flex justify-content-between">
+            <span class="fw-semibold">อายุ</span>
+            <span id="age_years" class="placeholder-text">—</span>
+          </div>
+          <div class="list-group-item d-flex justify-content-between">
+            <span class="fw-semibold">น้ำหนัก</span>
+            <span id="weight" class="placeholder-text">—</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-md-4">
+        <div class="list-group">
+          <div class="list-group-item d-flex justify-content-between">
+            <span class="fw-semibold">อุณหภูมิ</span>
+            <span id="temperature" class="placeholder-text">—</span>
+          </div>
+          <div class="list-group-item d-flex justify-content-between">
+            <span class="fw-semibold">สถานะ</span>
+            <span id="status" class="badge bg-secondary">—</span>
+          </div>
+          <div class="list-group-item d-flex justify-content-between">
+            <span class="fw-semibold">เวลา</span>
+            <span id="timestamp" class="placeholder-text">—</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <small class="text-muted d-block mt-2" id="hint">
+      แตะบัตร RFID เพื่อแสดงข้อมูล…
+    </small>
+  </div>
+</div>
+
 <style>
   .camera-feed {
     width: 100%;
-    max-width: 360px;     /* ✅ จำกัดไม่เกิน 360px */
-    height: 270px;        /* ✅ เล็กลง ประหยัด CPU */
-    object-fit: contain;  /* ✅ ไม่บิดเบี้ยว */
+    max-width: 360px;
+    height: 270px;
+    object-fit: contain;
     border-radius: 8px;
-    background: #000;     /* ✅ ถ้าไม่ขึ้นจะเห็นพื้นดำ */
+    background: #000;
   }
 </style>
+
+<script>
+  let lastKey = null; // ใช้เช็คว่ามีเรคคอร์ดใหม่ไหม (id|timestamp)
+
+  function setField(id, val, suffix="") {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const hasValue = (val !== null && val !== undefined && val !== "");
+    el.textContent = hasValue ? (suffix ? `${val} ${suffix}` : val) : "—";
+    el.classList.toggle('placeholder-text', !hasValue);
+  }
+
+  function setStatus(statusText, temperature) {
+    const el = document.getElementById('status');
+    if (!el) return;
+    let cls = "badge ";
+    if (temperature !== null && temperature !== undefined && !isNaN(temperature)) {
+      cls += (Number(temperature) >= 41) ? "bg-danger" : "bg-success";
+    } else {
+      cls += "bg-secondary";
+    }
+    el.className = cls;
+    el.textContent = statusText || "—";
+  }
+
+  function clearCard() {
+    setField('rfid_tag', null);
+    setField('cow_name', null);
+    setField('gender', null);
+    setField('breed', null);
+    setField('age_years', null);
+    setField('weight', null);
+    setField('temperature', null);
+    setField('timestamp', null);
+    setStatus(null, null);
+    lastKey = null;
+  }
+
+  async function loadRFID() {
+    try {
+      const res = await fetch("{{ url_for('rfid_status') }}", { cache: "no-store" });
+      const data = await res.json();
+      if (!data.ok || !data.has_data) return;
+
+      const newKey = `${data.id}|${data.timestamp}`;
+      if (newKey === lastKey) return; // ยังไม่มีอะไรใหม่
+
+      // อัปเดตการ์ดด้วยข้อมูลล่าสุด
+      setField('rfid_tag', data.rfid_tag);
+      setField('cow_name', data.cow_name);
+      setField('gender', data.gender);
+      setField('breed', data.breed);
+      setField('age_years', data.age_years, 'ปี');
+      setField('weight', data.weight, 'กก.');
+      setField('temperature', (data.temperature != null ? Number(data.temperature).toFixed(2) : null), '°C');
+      setField('timestamp', data.timestamp);
+      setStatus(data.status, data.temperature);
+
+      lastKey = newKey; // จำคีย์ล่าสุด
+    } catch (e) {
+      console.error("fetch /rfid_status error:", e);
+    }
+  }
+
+  // เริ่มด้วยการ์ดว่าง แล้วเช็คทุก 3 วิ
+  clearCard();
+  setInterval(loadRFID, 3000);
+
+  // ถ้ามีปุ่มล้าง ให้ทำงานได้เหมือนเดิม
+  const clearBtn = document.getElementById('btn-clear');
+  if (clearBtn) clearBtn.addEventListener('click', clearCard);
+</script>
+
 
 <p class="small text-muted mt-3"></p>
 {% endblock %}

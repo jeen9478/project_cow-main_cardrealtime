@@ -59,6 +59,7 @@ DB_PATH = os.path.join(BASE_DIR, "cow_data.db")
 # ---------------------------------------
 # Helper Functions
 # ---------------------------------------
+
 def calc_age(birthdate_str):
     try:
         birthdate = datetime.strptime(birthdate_str, "%Y-%m-%d")
@@ -67,6 +68,52 @@ def calc_age(birthdate_str):
         return years
     except:
         return "ไม่ทราบ"
+
+# ตัวอย่าง /rfid_status: ส่งเรคคอร์ด cow_data ล่าสุด + โปรไฟล์วัว
+@app.route('/rfid_status')
+def rfid_status():
+    try:
+        with open_db() as conn:
+            cur = conn.cursor()
+            cur.execute("""
+                SELECT cd.id, cd.rfid_tag, cd.temperature, cd.status, cd.timestamp,
+                       a.cow_name, a.gender, a.breed, a.birthdate, a.weight
+                FROM cow_data cd
+                LEFT JOIN animals a ON cd.rfid_tag = a.rfid_tag
+                ORDER BY cd.id DESC
+                LIMIT 1
+            """)
+            row = cur.fetchone()
+
+        if not row:
+            return jsonify(ok=True, has_data=False)
+
+        # คำนวณอายุ (ปี)
+        age_years = None
+        if row["birthdate"]:
+            try:
+                bd = datetime.strptime(row["birthdate"], "%Y-%m-%d")
+                age_years = int((datetime.now() - bd).days / 365.25)
+            except:
+                pass
+
+        return jsonify(
+            ok=True, has_data=True,
+            id=row["id"],
+            rfid_tag=row["rfid_tag"],
+            cow_name=row["cow_name"],
+            gender=row["gender"],
+            breed=row["breed"],
+            age_years=age_years,
+            weight=row["weight"],
+            temperature=row["temperature"],
+            status=row["status"],
+            timestamp=row["timestamp"]
+        )
+    except Exception as e:
+        return jsonify(ok=False, error=str(e)), 500
+
+
 
 def get_latest_temp(rfid_tag):
     conn = sqlite3.connect(COW_DB)
@@ -87,6 +134,7 @@ def get_db():
     conn = sqlite3.connect(COW_DB)
     conn.row_factory = sqlite3.Row
     return conn
+
 def get_cow_data(start_date=None, end_date=None):
     conn = get_db()
     query = "SELECT id, temperature, timestamp, image_path FROM cow_data WHERE 1=1"
